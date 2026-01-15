@@ -94,15 +94,21 @@ See the `examples/` folder for more complete examples.
 | Damage Immunities | Working |
 | Damage Vulnerabilities | Working |
 | Condition Immunities | Working |
+| Creature Type | Working |
 
 ## Not Yet Implemented
 
 - Saving throw bonuses
-- Skill bonuses
+- Skill bonuses (Beacon API limitation)
+- Passive Perception (Beacon API limitation)
 - Languages
 - Movement speeds
 - Actions/Traits/Reactions (repeating sections)
 - Spellcasting
+
+## Known Limitations
+
+The Beacon API (setSheetItem) does not allow creating new integrants of type "Skill" or "Passive". These values can only be set manually through the Roll20 character sheet UI. Passive Perception will auto-calculate as 10 + Wisdom modifier.
 
 ## Flexibility
 

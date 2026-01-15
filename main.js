@@ -10,7 +10,7 @@
 var NPCImporter = NPCImporter || (function() {
     'use strict';
 
-    const VERSION = '3.0.3'; // Fixed creature type location (store.character.creatureType)
+    const VERSION = '3.1.0'; // Removed non-working skill/passive perception code (Beacon API limitation)
     const SCRIPT_NAME = 'NPC Importer';
     const CMD = '!npcimport';
     const DEBUG = true;  // Set to true for verbose logging
@@ -347,6 +347,7 @@ var NPCImporter = NPCImporter || (function() {
             store.npc.rollHP = npcData.defenses.hp.formula || '';
             store.hitpoints.currentHP = npcData.defenses.hp.average || 0;
 
+
             // ========== ABILITY SCORES ==========
             const abilityData = [
                 { id: 'npc-import-str', ability: 'Strength', short: 'str' },
@@ -456,6 +457,7 @@ var NPCImporter = NPCImporter || (function() {
                         logDebug('Added sense: ' + senseKey + ' = ' + range + ' ft.');
                     }
                 });
+
             }
 
             // ========== HELPER: Parse damage type strings ==========
