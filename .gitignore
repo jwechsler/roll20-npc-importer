@@ -1,0 +1,13 @@
+# Redundant module files (all bundled in main.js)
+CharacterBuilder.js
+JsonParser.js
+Logger.js
+config.js
+
+# OS files
+.DS_Store
+
+# Editor files
+*.swp
+*.swo
+*~

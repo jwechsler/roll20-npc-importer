@@ -1,0 +1,130 @@
+{
+  "name": "Lich",
+  "basic_info": {
+    "size": "Medium",
+    "type": "undead",
+    "alignment": "any evil alignment",
+    "cr": "21"
+  },
+  "defenses": {
+    "ac": { "value": 17, "notes": "natural armor" },
+    "hp": { "average": 135, "formula": "18d8+54" },
+    "damage_resistances": "cold, lightning, necrotic",
+    "damage_immunities": "poison; bludgeoning, piercing, and slashing from nonmagical attacks",
+    "condition_immunities": "charmed, exhaustion, frightened, paralyzed, poisoned"
+  },
+  "abilities": {
+    "str": 11,
+    "dex": 16,
+    "con": 16,
+    "int": 20,
+    "wis": 14,
+    "cha": 16
+  },
+  "saves": {
+    "con": "+10",
+    "int": "+12",
+    "wis": "+9"
+  },
+  "skills": {
+    "arcana": "+18",
+    "history": "+12",
+    "insight": "+9",
+    "perception": "+9"
+  },
+  "movement": {
+    "walk": "30 ft."
+  },
+  "senses": {
+    "truesight": "120 ft.",
+    "passive_perception": 19
+  },
+  "languages": "Common plus up to five other languages",
+  "traits": [
+    {
+      "name": "Legendary Resistance (3/Day)",
+      "desc": "If the lich fails a saving throw, it can choose to succeed instead."
+    },
+    {
+      "name": "Rejuvenation",
+      "desc": "If it has a phylactery, a destroyed lich gains a new body in 1d10 days, regaining all its hit points and becoming active again. The new body appears within 5 feet of the phylactery."
+    },
+    {
+      "name": "Turn Resistance",
+      "desc": "The lich has advantage on saving throws against any effect that turns undead."
+    },
+    {
+      "name": "Spellcasting",
+      "desc": "The lich is an 18th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 20, +12 to hit with spell attacks). The lich has the following wizard spells prepared:\n\nCantrips (at will): mage hand, prestidigitation, ray of frost\n1st level (4 slots): detect magic, magic missile, shield, thunderwave\n2nd level (3 slots): detect thoughts, invisibility, Melf's acid arrow, mirror image\n3rd level (3 slots): animate dead, counterspell, dispel magic, fireball\n4th level (3 slots): blight, dimension door\n5th level (3 slots): cloudkill, scrying\n6th level (1 slot): disintegrate, globe of invulnerability\n7th level (1 slot): finger of death, plane shift\n8th level (1 slot): dominate monster, power word stun\n9th level (1 slot): power word kill"
+    }
+  ],
+  "actions": [
+    {
+      "name": "Paralyzing Touch",
+      "desc": "Melee Spell Attack: +12 to hit, reach 5 ft., one creature. Hit: 10 (3d6) cold damage. The target must succeed on a DC 18 Constitution saving throw or be paralyzed for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.",
+      "attack": {
+        "type": "Melee",
+        "to_hit": "+12",
+        "reach": "5 ft.",
+        "target": "one creature",
+        "damage": "3d6 cold"
+      }
+    }
+  ],
+  "legendary": {
+    "count": 3,
+    "description": "The lich can take 3 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. The lich regains spent legendary actions at the start of its turn.",
+    "actions": [
+      {
+        "name": "Cantrip",
+        "desc": "The lich casts a cantrip.",
+        "cost": 1
+      },
+      {
+        "name": "Paralyzing Touch",
+        "desc": "The lich uses its Paralyzing Touch.",
+        "cost": 2
+      },
+      {
+        "name": "Frightening Gaze",
+        "desc": "The lich fixes its gaze on one creature it can see within 10 feet of it. The target must succeed on a DC 18 Wisdom saving throw against this magic or become frightened for 1 minute.",
+        "cost": 2
+      },
+      {
+        "name": "Disrupt Life",
+        "desc": "Each non-undead creature within 20 feet of the lich must make a DC 18 Constitution saving throw against this magic, taking 21 (6d6) necrotic damage on a failed save, or half as much damage on a successful one.",
+        "cost": 3
+      }
+    ]
+  },
+  "spellcasting": {
+    "ability": "Intelligence",
+    "caster_level": 18,
+    "spell_save_dc": 20,
+    "spell_attack": "+12",
+    "slots": {
+      "1": 4,
+      "2": 3,
+      "3": 3,
+      "4": 3,
+      "5": 3,
+      "6": 1,
+      "7": 1,
+      "8": 1,
+      "9": 1
+    },
+    "spells": {
+      "cantrips": ["mage hand", "prestidigitation", "ray of frost"],
+      "1": ["detect magic", "magic missile", "shield", "thunderwave"],
+      "2": ["detect thoughts", "invisibility", "Melf's acid arrow", "mirror image"],
+      "3": ["animate dead", "counterspell", "dispel magic", "fireball"],
+      "4": ["blight", "dimension door"],
+      "5": ["cloudkill", "scrying"],
+      "6": ["disintegrate", "globe of invulnerability"],
+      "7": ["finger of death", "plane shift"],
+      "8": ["dominate monster", "power word stun"],
+      "9": ["power word kill"]
+    }
+  },
+  "bio": "Liches are the remains of great wizards who embrace undeath as a means of preserving themselves. They further their own power at any cost, having no interest in the affairs of the living except where those affairs interfere with their own."
+}
