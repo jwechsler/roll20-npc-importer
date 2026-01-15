@@ -16,20 +16,24 @@ A Roll20 Mod Script that imports NPC data from Claude-generated JSON into D&D 5e
 
 ## Usage
 
-### Basic Import
+### Importing an NPC
 
-1. Create a **Handout** in Roll20
-2. Open the handout and paste your NPC JSON into the **GM Notes** section
-3. Save the handout
-4. In chat, type: `!import2024npc handout|YourHandoutName`
+1. Create a blank **NPC character** in Roll20 (must exist first)
+2. Open the character and paste your NPC JSON into the **GM Notes** section
+3. Save and close the character
+4. In chat, type: `!import2024npc beacon|CharacterName`
+5. Reopen the character sheet to see the imported data
 
 ### Commands
 
 | Command | Description |
 |---------|-------------|
 | `!import2024npc help` | Show help message |
+| `!import2024npc beacon\|Name` | Import NPC data to existing character |
 | `!import2024npc test` | Run a basic parsing test |
-| `!import2024npc handout\|Name` | Import NPC from handout |
+| `!import2024npc check\|Name` | Check character attributes |
+| `!import2024npc integrants\|Name` | Show store integrants |
+| `!import2024npc dump\|Name` | Dump all attributes to console |
 
 ## JSON Format
 
@@ -54,12 +58,12 @@ The importer accepts flexible JSON. Only `name` is required; all other fields ar
   },
   "defenses": {
     "ac": { "value": 17, "notes": "chain shirt, shield" },
-    "hp": { "average": 21, "formula": "6d6" }
+    "hp": { "average": 21, "formula": "6d6" },
+    "damage_resistances": "fire",
+    "damage_immunities": "poison",
+    "condition_immunities": "frightened, poisoned"
   },
   "abilities": { "str": 10, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 10 },
-  "saves": { "dex": "+4" },
-  "skills": { "stealth": "+6" },
-  "movement": { "walk": "30 ft." },
   "senses": { "darkvision": "60 ft.", "passive_perception": 9 },
   "languages": "Common, Goblin",
   "traits": [
@@ -76,18 +80,29 @@ The importer accepts flexible JSON. Only `name` is required; all other fields ar
 
 See the `examples/` folder for more complete examples.
 
-## Supported Fields
+## Currently Implemented
 
-| Section | Fields |
+| Feature | Status |
 |---------|--------|
-| Basic Info | `size`, `type`, `alignment`, `cr`, `xp`, `proficiency_bonus` |
-| Defenses | `ac`, `hp`, `damage_vulnerabilities`, `damage_resistances`, `damage_immunities`, `condition_immunities` |
-| Abilities | `str`, `dex`, `con`, `int`, `wis`, `cha` |
-| Combat | `saves`, `skills`, `movement`, `senses`, `languages` |
-| Features | `traits`, `actions`, `bonus_actions`, `reactions` |
-| Legendary | `legendary.count`, `legendary.description`, `legendary.actions[]` |
-| Spellcasting | `ability`, `caster_level`, `spell_save_dc`, `spell_attack`, `slots`, `spells` |
-| Other | `bio` |
+| Ability Scores (STR, DEX, CON, INT, WIS, CHA) | Working |
+| Hit Points (max HP) | Working |
+| Armor Class | Working |
+| Challenge Rating | Working |
+| Size & Alignment | Working |
+| Senses (darkvision, blindsight, tremorsense, truesight) | Working |
+| Damage Resistances | Working |
+| Damage Immunities | Working |
+| Damage Vulnerabilities | Working |
+| Condition Immunities | Working |
+
+## Not Yet Implemented
+
+- Saving throw bonuses
+- Skill bonuses
+- Languages
+- Movement speeds
+- Actions/Traits/Reactions (repeating sections)
+- Spellcasting
 
 ## Flexibility
 
@@ -97,26 +112,12 @@ The parser accepts variations:
 - `to_hit: "+5"`, `"5"`, or `5`
 - `cr: "1/4"`, `0.25`, or `"5"`
 
-## Known Limitations
-
-1. **Beacon Sheet Limitations**: The D&D 2024 sheets have some read-only fields via the API
-2. **Spells**: Spell names are stored in traits/description; drag from Compendium for full functionality
-3. **Repeating Sections**: Phase 1 does not populate actions as repeating rows (coming in Phase 4)
-
 ## Troubleshooting
 
-- **"No attribute or sheet field found"**: Ensure API Sandbox is set to Experimental
+- **"Beacon API not available"**: Ensure API Sandbox is set to Experimental
 - **Character created but empty**: Check the API console log for errors
 - **JSON parse error**: Validate your JSON at jsonlint.com
-
-## Development Phases
-
-- [x] **Phase 1**: Foundation - Character creation, basic attributes
-- [ ] **Phase 2**: Combat Stats - Abilities, AC, HP, movement
-- [ ] **Phase 3**: Defenses - Saves, skills, immunities
-- [ ] **Phase 4**: Actions - Repeating sections for all action types
-- [ ] **Phase 5**: Spellcasting - Spell slots, DC, descriptions
-- [ ] **Phase 6**: Polish - Error handling, documentation
+- **Changes not visible**: Close and reopen the character sheet after import
 
 ## License
 

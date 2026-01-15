@@ -10,7 +10,7 @@
 var NPCImporter = NPCImporter || (function() {
     'use strict';
 
-    const VERSION = '2.5.0';
+    const VERSION = '3.0.3'; // Fixed creature type location (store.character.creatureType)
     const SCRIPT_NAME = 'NPC Importer';
     const CMD = '!npcimport';
     const DEBUG = true;  // Set to true for verbose logging
@@ -75,25 +75,17 @@ var NPCImporter = NPCImporter || (function() {
         const html = '<div style="border:1px solid #666;background:#f5f5f5;padding:10px;border-radius:5px;">' +
             '<b style="font-size:1.2em;">' + SCRIPT_NAME + ' v' + VERSION + '</b>' +
             '<hr style="margin:5px 0;">' +
-            '<b>For 2024 Sheets (Recommended):</b><br>' +
+            '<b>How to Import an NPC:</b><br>' +
             '1. Create a blank NPC character in Roll20<br>' +
-            '2. Paste NPC JSON into character\'s GM Notes<br>' +
-            '3. Run: <code>' + CMD + ' update|CharName</code><br><br>' +
-            '<b>For Legacy Sheets:</b><br>' +
-            '<code>' + CMD + ' handout|Name</code> - Create from handout<br><br>' +
+            '2. Open it and paste NPC JSON into GM Notes<br>' +
+            '3. Run: <code>' + CMD + ' beacon|CharName</code><br><br>' +
             '<b>Commands:</b><br>' +
             '<code>' + CMD + ' help</code> - Show this help<br>' +
-            '<code>' + CMD + ' test</code> - Run basic test<br>' +
-            '<code>' + CMD + ' api</code> - Check API capabilities<br>' +
-            '<code>' + CMD + ' get|Char|prop</code> - Test getSheetItem<br>' +
-            '<code>' + CMD + ' set|Char|prop|val</code> - Test setSheetItem<br>' +
-            '<code>' + CMD + ' update|Name</code> - Update via legacy attributes<br>' +
-            '<code>' + CMD + ' beacon|Name</code> - Update via Beacon API (recommended)<br>' +
-            '<code>' + CMD + ' recreate|Name</code> - Recreate store from scratch<br>' +
-            '<code>' + CMD + ' handout|Name</code> - Create new character from handout<br>' +
+            '<code>' + CMD + ' beacon|Name</code> - Import NPC data to character<br>' +
+            '<code>' + CMD + ' test</code> - Run basic parsing test<br>' +
             '<code>' + CMD + ' check|Name</code> - Check character attributes<br>' +
-            '<code>' + CMD + ' dump|Name</code> - Dump ALL attributes to console<br>' +
             '<code>' + CMD + ' integrants|Name</code> - Show store integrants<br>' +
+            '<code>' + CMD + ' dump|Name</code> - Dump all attributes to console<br>' +
             '</div>';
         whisper(html);
     };
@@ -256,27 +248,6 @@ var NPCImporter = NPCImporter || (function() {
         return '';
     };
 
-    // ========================================================================
-    // CHARACTER CREATION
-    // ========================================================================
-
-    const createCharacter = function(npcData) {
-        logDebug('Creating character: ' + npcData.name);
-
-        const character = createObj('character', {
-            name: npcData.name,
-            inplayerjournals: '',
-            controlledby: ''
-        });
-
-        if (!character) {
-            throw new Error('Failed to create character object');
-        }
-
-        logDebug('Character created with ID: ' + character.id);
-        return character;
-    };
-
     const setAttr = function(charId, name, value) {
         if (value === undefined || value === null || value === '') return false;
 
@@ -310,6 +281,333 @@ var NPCImporter = NPCImporter || (function() {
             return v.toString(16);
         });
     };
+
+    // ========================================================================
+    // BEACON API POPULATION (Single code path for all imports)
+    // ========================================================================
+
+    /**
+     * Populate a character using the Beacon API (getSheetItem/setSheetItem).
+     * This is the ONLY population function - used by both handout and beacon commands.
+     */
+    const populateViaBeaconAPI = function(character, npcData) {
+        const charId = character.id;
+        logDebug('Populating via Beacon API: ' + npcData.name);
+
+        // Verify Beacon API is available
+        if (typeof getSheetItem !== 'function' || typeof setSheetItem !== 'function') {
+            showError('Beacon API not available. Make sure sandbox is set to Experimental.');
+            return;
+        }
+
+        showInfo('Getting store via Beacon API...');
+
+        // Get the store via Beacon API
+        getSheetItem(charId, 'store').then(function(rawStore) {
+            logDebug('Got store via getSheetItem');
+
+            // Handle various return types
+            var store;
+            if (rawStore === undefined || rawStore === null) {
+                store = {};
+            } else if (typeof rawStore === 'string') {
+                try {
+                    store = JSON.parse(rawStore);
+                } catch (e) {
+                    store = {};
+                }
+            } else if (typeof rawStore === 'object') {
+                store = JSON.parse(JSON.stringify(rawStore));
+            } else {
+                store = {};
+            }
+
+            // Initialize store structure
+            if (!store) store = {};
+            if (!store.integrants) store.integrants = {};
+            if (!store.integrants.integrants) store.integrants.integrants = {};
+            if (!store.about) store.about = {};
+            if (!store.about.characteristics) store.about.characteristics = {};
+            if (!store.character) store.character = {};
+            if (!store.npc) store.npc = {};
+            if (!store.hitpoints) store.hitpoints = {};
+            if (!store.hitpoints.deathSaves) store.hitpoints.deathSaves = { failures: 0, open: false, successes: 0 };
+
+            const integrants = store.integrants.integrants;
+            const now = Date.now();
+
+            // Set basic info
+            store.about.characteristics.alignment = npcData.basic_info.alignment || '';
+            store.about.characteristics.size = npcData.basic_info.size || 'Medium';
+            store.character.creatureType = npcData.basic_info.type || '';
+
+            // Set NPC fields
+            store.npc.challengeRating = npcData.basic_info.cr || '';
+            store.npc.acNotes = npcData.defenses.ac.notes || '';
+            store.npc.rollHP = npcData.defenses.hp.formula || '';
+            store.hitpoints.currentHP = npcData.defenses.hp.average || 0;
+
+            // ========== ABILITY SCORES ==========
+            const abilityData = [
+                { id: 'npc-import-str', ability: 'Strength', short: 'str' },
+                { id: 'npc-import-dex', ability: 'Dexterity', short: 'dex' },
+                { id: 'npc-import-con', ability: 'Constitution', short: 'con' },
+                { id: 'npc-import-int', ability: 'Intelligence', short: 'int' },
+                { id: 'npc-import-wis', ability: 'Wisdom', short: 'wis' },
+                { id: 'npc-import-cha', ability: 'Charisma', short: 'cha' }
+            ];
+
+            abilityData.forEach(function(abil, index) {
+                const value = npcData.abilities[abil.short] || 10;
+                integrants[abil.id] = {
+                    _enabled: true,
+                    _label: 'NPC Import',
+                    ability: abil.ability,
+                    arrayPosition: index,
+                    builderDisplayName: '',
+                    calculation: 'Set Value',
+                    childIDs: '[]',
+                    createdTime: now,
+                    name: '',
+                    overwriteDisabled: false,
+                    parentDisabled: false,
+                    parentID: '',
+                    shortID: abil.id.substring(0, 9),
+                    source: 'Custom',
+                    type: 'Ability Score',
+                    valueFormula: { flatValue: value }
+                };
+                logDebug('Added ability: ' + abil.ability + ' = ' + value);
+            });
+
+            // ========== HIT POINTS ==========
+            integrants['npc-import-hp'] = {
+                _enabled: true,
+                _label: 'NPC Import HP',
+                arrayPosition: 100,
+                calculation: 'Set Value',
+                childIDs: '[]',
+                createdTime: now,
+                hitpointType: 'Maximum',
+                isFixed: false,
+                isTemp: false,
+                name: '',
+                overwriteDisabled: false,
+                parentDisabled: false,
+                parentID: '',
+                shortID: 'npc-hp',
+                source: 'Custom',
+                type: 'Hit Points',
+                valueFormula: { flatValue: npcData.defenses.hp.average || 1 }
+            };
+            logDebug('Added HP: ' + npcData.defenses.hp.average);
+
+            // ========== ARMOR CLASS ==========
+            integrants['npc-import-ac'] = {
+                _enabled: true,
+                _label: 'NPC Import AC',
+                arrayPosition: 101,
+                calculation: 'Set Value',
+                childIDs: '[]',
+                createdTime: now,
+                defaultAbility: false,
+                name: '',
+                overwriteDisabled: false,
+                parentDisabled: false,
+                parentID: '',
+                shortID: 'npc-ac',
+                source: 'Custom',
+                type: 'Armor Class',
+                valueFormula: { flatValue: npcData.defenses.ac.value || 10 }
+            };
+            logDebug('Added AC: ' + npcData.defenses.ac.value);
+
+            // ========== SENSES ==========
+            if (npcData.senses) {
+                const senseMap = {
+                    'darkvision': 'Darkvision',
+                    'blindsight': 'Blindsight',
+                    'tremorsense': 'Tremorsense',
+                    'truesight': 'Truesight'
+                };
+
+                Object.keys(senseMap).forEach(function(senseKey) {
+                    if (npcData.senses[senseKey]) {
+                        const rangeStr = String(npcData.senses[senseKey]);
+                        const rangeMatch = rangeStr.match(/(\d+)/);
+                        const range = rangeMatch ? parseInt(rangeMatch[1], 10) : 60;
+
+                        integrants['npc-sense-' + senseKey] = {
+                            _enabled: true,
+                            _label: 'NPC Import ' + senseMap[senseKey],
+                            arrayPosition: 200,
+                            calculation: 'Set Base',
+                            childIDs: '[]',
+                            createdTime: now,
+                            name: senseMap[senseKey],
+                            overwriteDisabled: false,
+                            parentDisabled: false,
+                            parentID: '',
+                            shortID: 'npc-' + senseKey.substring(0, 4),
+                            source: 'Custom',
+                            type: 'Sense',
+                            valueFormula: { flatValue: range }
+                        };
+                        logDebug('Added sense: ' + senseKey + ' = ' + range + ' ft.');
+                    }
+                });
+            }
+
+            // ========== HELPER: Parse damage type strings ==========
+            // Handles formats like "poison; bludgeoning, piercing, and slashing from nonmagical attacks"
+            const parseDamageTypes = function(str) {
+                const results = [];
+                // First split on semicolons to separate distinct groups
+                const groups = String(str).split(';').map(function(s) { return s.trim(); }).filter(function(s) { return s; });
+
+                groups.forEach(function(group) {
+                    // If it contains "from" it's a conditional immunity - keep as one entry
+                    if (group.toLowerCase().indexOf(' from ') !== -1) {
+                        results.push(group);
+                    } else {
+                        // Simple list - split on commas
+                        const parts = group.split(',').map(function(s) { return s.trim(); }).filter(function(s) { return s; });
+                        parts.forEach(function(part) { results.push(part); });
+                    }
+                });
+                return results;
+            };
+
+            // ========== DAMAGE RESISTANCES ==========
+            if (npcData.defenses && npcData.defenses.damage_resistances) {
+                const resistances = parseDamageTypes(npcData.defenses.damage_resistances);
+                resistances.forEach(function(damageType, index) {
+                    if (damageType) {
+                        const normalizedType = damageType.charAt(0).toUpperCase() + damageType.slice(1).toLowerCase();
+                        integrants['npc-resist-' + damageType.toLowerCase().replace(/[^a-z]/g, '-').substring(0, 20)] = {
+                            _enabled: true,
+                            _label: 'NPC Resistance: ' + normalizedType,
+                            arrayPosition: 300 + index,
+                            childIDs: '[]',
+                            createdTime: now,
+                            damage: normalizedType,
+                            defense: 'Resistance',
+                            name: '',
+                            overwriteDisabled: false,
+                            parentDisabled: false,
+                            parentID: '',
+                            shortID: 'npc-res-' + index,
+                            source: 'Custom',
+                            type: 'Defense'
+                        };
+                        logDebug('Added resistance: ' + normalizedType);
+                    }
+                });
+            }
+
+            // ========== DAMAGE IMMUNITIES ==========
+            if (npcData.defenses && npcData.defenses.damage_immunities) {
+                const immunities = parseDamageTypes(npcData.defenses.damage_immunities);
+                immunities.forEach(function(damageType, index) {
+                    if (damageType) {
+                        const normalizedType = damageType.charAt(0).toUpperCase() + damageType.slice(1).toLowerCase();
+                        integrants['npc-immune-' + damageType.toLowerCase().replace(/[^a-z]/g, '-').substring(0, 20)] = {
+                            _enabled: true,
+                            _label: 'NPC Immunity: ' + normalizedType,
+                            arrayPosition: 400 + index,
+                            childIDs: '[]',
+                            createdTime: now,
+                            damage: normalizedType,
+                            defense: 'Immunity',
+                            name: '',
+                            overwriteDisabled: false,
+                            parentDisabled: false,
+                            parentID: '',
+                            shortID: 'npc-imm-' + index,
+                            source: 'Custom',
+                            type: 'Defense'
+                        };
+                        logDebug('Added immunity: ' + normalizedType);
+                    }
+                });
+            }
+
+            // ========== DAMAGE VULNERABILITIES ==========
+            if (npcData.defenses && npcData.defenses.damage_vulnerabilities) {
+                const vulnerabilities = parseDamageTypes(npcData.defenses.damage_vulnerabilities);
+                vulnerabilities.forEach(function(damageType, index) {
+                    if (damageType) {
+                        const normalizedType = damageType.charAt(0).toUpperCase() + damageType.slice(1).toLowerCase();
+                        integrants['npc-vuln-' + damageType.toLowerCase().replace(/[^a-z]/g, '-').substring(0, 20)] = {
+                            _enabled: true,
+                            _label: 'NPC Vulnerability: ' + normalizedType,
+                            arrayPosition: 500 + index,
+                            childIDs: '[]',
+                            createdTime: now,
+                            damage: normalizedType,
+                            defense: 'Vulnerability',
+                            name: '',
+                            overwriteDisabled: false,
+                            parentDisabled: false,
+                            parentID: '',
+                            shortID: 'npc-vul-' + index,
+                            source: 'Custom',
+                            type: 'Defense'
+                        };
+                        logDebug('Added vulnerability: ' + normalizedType);
+                    }
+                });
+            }
+
+            // ========== CONDITION IMMUNITIES ==========
+            if (npcData.defenses && npcData.defenses.condition_immunities) {
+                const conditions = String(npcData.defenses.condition_immunities).split(',').map(function(s) { return s.trim(); });
+                conditions.forEach(function(condition, index) {
+                    if (condition) {
+                        const normalizedCond = condition.charAt(0).toUpperCase() + condition.slice(1).toLowerCase();
+                        integrants['npc-cond-immune-' + condition.toLowerCase().replace(/\s+/g, '-')] = {
+                            _enabled: true,
+                            _label: 'NPC Condition Immunity: ' + normalizedCond,
+                            arrayPosition: 600 + index,
+                            childIDs: '[]',
+                            condition: normalizedCond,
+                            createdTime: now,
+                            defense: 'Immunity',
+                            name: '',
+                            overwriteDisabled: false,
+                            parentDisabled: false,
+                            parentID: '',
+                            shortID: 'npc-cnd-' + index,
+                            source: 'Custom',
+                            type: 'Defense'
+                        };
+                        logDebug('Added condition immunity: ' + normalizedCond);
+                    }
+                });
+            }
+
+            logDebug('Total integrants: ' + Object.keys(integrants).length);
+
+            // Write the store back via Beacon API
+            showInfo('Setting store via Beacon API (' + Object.keys(integrants).length + ' integrants)...');
+
+            setSheetItem(charId, 'store', store).then(function(result) {
+                logDebug('setSheetItem store completed');
+                showSuccess('Imported <b>' + npcData.name + '</b> via Beacon API!<br>Close and reopen the character sheet to see changes.');
+            }).catch(function(err) {
+                logDebug('setSheetItem store failed: ' + err);
+                showError('Failed to set store: ' + err);
+            });
+
+        }).catch(function(err) {
+            logDebug('getSheetItem store failed: ' + err);
+            showError('Failed to get store: ' + err);
+        });
+    };
+
+    // ========================================================================
+    // LEGACY FUNCTIONS (deprecated - kept for reference)
+    // ========================================================================
 
     // Try using the experimental Beacon API (async)
     const tryBeaconAPI = function(charId, property, value) {
@@ -681,48 +979,6 @@ var NPCImporter = NPCImporter || (function() {
     // HANDOUT IMPORT
     // ========================================================================
 
-    const importFromHandout = function(handoutName) {
-        logDebug('Looking for handout: ' + handoutName);
-
-        const handouts = findObjs({ _type: 'handout', name: handoutName });
-        if (!handouts || handouts.length === 0) {
-            showError('Handout "' + handoutName + '" not found');
-            return;
-        }
-
-        const handout = handouts[0];
-        logDebug('Found handout: ' + handout.id);
-
-        handout.get('gmnotes', function(notes) {
-            logDebug('Got GM notes, length: ' + (notes ? notes.length : 0));
-
-            if (!notes || notes === 'null' || notes.trim() === '') {
-                showError('Handout "' + handoutName + '" has no GM Notes');
-                return;
-            }
-
-            try {
-                const npcData = parseJson(notes);
-                logDebug('Parsed NPC: ' + npcData.name);
-
-                // Show parsed values for debugging
-                showInfo('<b>Parsed Data:</b><br>' +
-                    'Name: ' + npcData.name + '<br>' +
-                    'AC: ' + npcData.defenses.ac.value + '<br>' +
-                    'HP: ' + npcData.defenses.hp.average + '<br>' +
-                    'STR: ' + npcData.abilities.str + ', DEX: ' + npcData.abilities.dex + ', CON: ' + npcData.abilities.con + '<br>' +
-                    'INT: ' + npcData.abilities.int + ', WIS: ' + npcData.abilities.wis + ', CHA: ' + npcData.abilities.cha);
-
-                const character = createCharacter(npcData);
-                const count = populateCharacter(character, npcData);
-
-                showSuccess('Created <b>' + npcData.name + '</b> with ' + count + ' attributes set');
-            } catch (err) {
-                showError(err.message);
-            }
-        });
-    };
-
     // ========================================================================
     // DIAGNOSTIC: CHECK CHARACTER ATTRIBUTES
     // ========================================================================
@@ -873,6 +1129,89 @@ var NPCImporter = NPCImporter || (function() {
         log('========================');
 
         showInfo(html);
+    };
+
+    // Dump full structure of a specific integrant type
+    const dumpIntegrantType = function(charName, typeName) {
+        const chars = findObjs({ _type: 'character', name: charName });
+        if (!chars || chars.length === 0) {
+            showError('Character "' + charName + '" not found');
+            return;
+        }
+
+        const char = chars[0];
+        const storeAttr = findObjs({ _type: 'attribute', _characterid: char.id, name: 'store' })[0];
+
+        if (!storeAttr) {
+            showError('No store attribute found');
+            return;
+        }
+
+        const storeVal = storeAttr.get('current');
+        let store;
+
+        if (typeof storeVal === 'string') {
+            try { store = JSON.parse(storeVal); } catch (e) { showError('Parse error'); return; }
+        } else {
+            store = storeVal;
+        }
+
+        if (!store || !store.integrants || !store.integrants.integrants) {
+            showError('No integrants found');
+            return;
+        }
+
+        const integrants = store.integrants.integrants;
+
+        log('=== FULL DUMP: ' + typeName + ' integrants for ' + charName + ' ===');
+
+        let count = 0;
+        for (var key in integrants) {
+            if (integrants.hasOwnProperty(key)) {
+                const int = integrants[key];
+                if (int.type && int.type.toLowerCase() === typeName.toLowerCase()) {
+                    log('--- ' + key + ' ---');
+                    log(JSON.stringify(int, null, 2));
+                    count++;
+                }
+            }
+        }
+
+        log('=== END: ' + count + ' integrants of type ' + typeName + ' ===');
+
+        // Also dump store sections for reference
+        if (typeName.toLowerCase() === 'npc' || typeName.toLowerCase() === 'all') {
+            log('=== store.npc ===');
+            log(JSON.stringify(store.npc, null, 2));
+            log('=== store.about ===');
+            log(JSON.stringify(store.about, null, 2));
+        }
+
+        // Dump store structure overview
+        if (typeName.toLowerCase() === 'store' || typeName.toLowerCase() === 'all') {
+            log('=== STORE KEYS ===');
+            log(Object.keys(store).join(', '));
+
+            // Dump each section's keys (not full content)
+            for (var section in store) {
+                if (store.hasOwnProperty(section) && section !== 'integrants') {
+                    log('--- store.' + section + ' keys ---');
+                    if (typeof store[section] === 'object' && store[section] !== null) {
+                        log(Object.keys(store[section]).join(', '));
+                    } else {
+                        log('(not an object: ' + typeof store[section] + ')');
+                    }
+                }
+            }
+        }
+
+        // Dump character section for languages
+        if (typeName.toLowerCase() === 'character' || typeName.toLowerCase() === 'all') {
+            log('=== store.character ===');
+            log(JSON.stringify(store.character, null, 2));
+        }
+
+        showInfo('Dumped ' + count + ' integrants of type "' + typeName + '" to API console.');
     };
 
     const dumpIntegrants = function(charName) {
@@ -1162,6 +1501,10 @@ var NPCImporter = NPCImporter || (function() {
     };
 
     // Update using Beacon API (getSheetItem/setSheetItem for store)
+    /**
+     * Update an existing character via Beacon API.
+     * Reads JSON from the character's GM Notes.
+     */
     const updateCharacterBeacon = function(charName) {
         logDebug('Looking for character (Beacon mode): ' + charName);
 
@@ -1172,13 +1515,7 @@ var NPCImporter = NPCImporter || (function() {
         }
 
         const character = chars[0];
-        const charId = character.id;
-        logDebug('Found character: ' + charId);
-
-        if (typeof getSheetItem !== 'function' || typeof setSheetItem !== 'function') {
-            showError('Beacon API not available. Make sure sandbox is set to Experimental.');
-            return;
-        }
+        logDebug('Found character: ' + character.id);
 
         // Get GM Notes from the character
         character.get('gmnotes', function(notes) {
@@ -1203,222 +1540,14 @@ var NPCImporter = NPCImporter || (function() {
                 character.set('name', npcData.name);
             }
 
-            showInfo('Getting store via Beacon API...');
-
-            // Get the store via Beacon API
-            getSheetItem(charId, 'store').then(function(rawStore) {
-                logDebug('Got store via getSheetItem');
-                logDebug('Raw store type: ' + typeof rawStore);
-                logDebug('Raw store constructor: ' + (rawStore && rawStore.constructor ? rawStore.constructor.name : 'none'));
-
-                // Handle various return types
-                var store;
-                if (rawStore === undefined || rawStore === null) {
-                    logDebug('Store is null/undefined, starting fresh');
-                    store = {};
-                } else if (typeof rawStore === 'string') {
-                    logDebug('Store is string, parsing JSON');
-                    try {
-                        store = JSON.parse(rawStore);
-                    } catch (e) {
-                        logDebug('Failed to parse store string: ' + e.message);
-                        store = {};
-                    }
-                } else if (typeof rawStore === 'object') {
-                    // Make a copy to avoid reference issues
-                    store = JSON.parse(JSON.stringify(rawStore));
-                    logDebug('Store is object, cloned');
-                } else {
-                    logDebug('Store is unexpected type: ' + typeof rawStore);
-                    store = {};
-                }
-
-                // Log what we have
-                logDebug('Store keys: ' + Object.keys(store).join(', '));
-                log('Store (first 500 chars): ' + JSON.stringify(store).substring(0, 500));
-
-                // Initialize store structure if needed - be very defensive
-                if (!store) store = {};
-                if (!store.integrants) store.integrants = {};
-                if (!store.integrants.integrants) store.integrants.integrants = {};
-                if (!store.about) store.about = {};
-                if (!store.about.characteristics) store.about.characteristics = {};
-                if (!store.npc) store.npc = {};
-                if (!store.hitpoints) store.hitpoints = {};
-                if (!store.hitpoints.deathSaves) store.hitpoints.deathSaves = { failures: 0, open: false, successes: 0 };
-
-                const integrants = store.integrants.integrants;
-                const now = Date.now();
-
-                // Set basic info
-                store.about.characteristics.alignment = npcData.basic_info.alignment || '';
-                store.about.characteristics.size = npcData.basic_info.size || 'Medium';
-
-                // Set NPC fields
-                store.npc.challengeRating = npcData.basic_info.cr || '';
-                store.npc.acNotes = npcData.defenses.ac.notes || '';
-                store.npc.rollHP = npcData.defenses.hp.formula || '';
-
-                // Set current HP
-                store.hitpoints.currentHP = npcData.defenses.hp.average || 0;
-
-                // Add ability score integrants with fixed IDs
-                const abilityData = [
-                    { id: 'npc-import-str', ability: 'Strength', short: 'str' },
-                    { id: 'npc-import-dex', ability: 'Dexterity', short: 'dex' },
-                    { id: 'npc-import-con', ability: 'Constitution', short: 'con' },
-                    { id: 'npc-import-int', ability: 'Intelligence', short: 'int' },
-                    { id: 'npc-import-wis', ability: 'Wisdom', short: 'wis' },
-                    { id: 'npc-import-cha', ability: 'Charisma', short: 'cha' }
-                ];
-
-                abilityData.forEach(function(abil, index) {
-                    const value = npcData.abilities[abil.short] || 10;
-
-                    integrants[abil.id] = {
-                        _enabled: true,
-                        _label: 'NPC Import',
-                        ability: abil.ability,
-                        arrayPosition: index,
-                        builderDisplayName: '',
-                        calculation: 'Set Value',
-                        childIDs: '[]',
-                        createdTime: now,
-                        name: '',
-                        overwriteDisabled: false,
-                        parentDisabled: false,
-                        parentID: '',
-                        shortID: abil.id.substring(0, 9),
-                        source: 'Custom',
-                        type: 'Ability Score',
-                        valueFormula: {
-                            flatValue: value
-                        }
-                    };
-
-                    logDebug('Added ability integrant: ' + abil.id + ' (' + abil.ability + ') = ' + value);
-                });
-
-                // Log the integrants we're about to save
-                var abilityCount = 0;
-                for (var key in integrants) {
-                    if (integrants.hasOwnProperty(key) && integrants[key].type === 'Ability Score') {
-                        abilityCount++;
-                        log('Ability in store: ' + key + ' = ' + integrants[key].ability + ' -> ' + (integrants[key].valueFormula && integrants[key].valueFormula.flatValue));
-                    }
-                }
-                logDebug('Total Ability Score integrants before save: ' + abilityCount);
-
-                // Add HP integrant with fixed ID
-                integrants['npc-import-hp'] = {
-                    _enabled: true,
-                    _label: 'NPC Import HP',
-                    arrayPosition: 100,
-                    calculation: 'Set Value',
-                    childIDs: '[]',
-                    createdTime: now,
-                    hitpointType: 'Maximum',
-                    isFixed: false,
-                    isTemp: false,
-                    name: '',
-                    overwriteDisabled: false,
-                    parentDisabled: false,
-                    parentID: '',
-                    shortID: 'npc-hp',
-                    source: 'Custom',
-                    type: 'Hit Points',
-                    valueFormula: {
-                        flatValue: npcData.defenses.hp.average || 1
-                    }
-                };
-                logDebug('Added HP integrant: ' + npcData.defenses.hp.average);
-
-                // Add AC integrant with fixed ID
-                integrants['npc-import-ac'] = {
-                    _enabled: true,
-                    _label: 'NPC Import AC',
-                    arrayPosition: 101,
-                    calculation: 'Set Value',
-                    childIDs: '[]',
-                    createdTime: now,
-                    defaultAbility: false,
-                    name: '',
-                    overwriteDisabled: false,
-                    parentDisabled: false,
-                    parentID: '',
-                    shortID: 'npc-ac',
-                    source: 'Custom',
-                    type: 'Armor Class',
-                    valueFormula: {
-                        flatValue: npcData.defenses.ac.value || 10
-                    }
-                };
-                logDebug('Added AC integrant: ' + npcData.defenses.ac.value);
-
-                logDebug('Total integrants after additions: ' + Object.keys(integrants).length);
-
-                // Log the final store size
-                var finalStoreJson = JSON.stringify(store);
-                logDebug('Final store JSON length: ' + finalStoreJson.length);
-
-                // Write the store back via Beacon API
-                showInfo('Setting store via Beacon API (' + Object.keys(integrants).length + ' integrants)...');
-
-                setSheetItem(charId, 'store', store).then(function(result) {
-                    logDebug('setSheetItem store completed');
-                    logDebug('Result: ' + JSON.stringify(result));
-                    showSuccess('Updated <b>' + npcData.name + '</b> via Beacon API!<br>Close and reopen the character sheet to see changes.');
-                }).catch(function(err) {
-                    logDebug('setSheetItem store failed: ' + err);
-                    showError('Failed to set store: ' + err);
-                });
-
-            }).catch(function(err) {
-                logDebug('getSheetItem store failed: ' + err);
-                showError('Failed to get store: ' + err);
-            });
+            // Use the single Beacon API code path
+            populateViaBeaconAPI(character, npcData);
         });
     };
 
+    // Legacy alias - just calls the Beacon version
     const updateCharacter = function(charName) {
-        logDebug('Looking for character: ' + charName);
-
-        const chars = findObjs({ _type: 'character', name: charName });
-        if (!chars || chars.length === 0) {
-            showError('Character "' + charName + '" not found');
-            return;
-        }
-
-        const character = chars[0];
-        logDebug('Found character: ' + character.id);
-
-        // Get GM Notes from the character
-        character.get('gmnotes', function(notes) {
-            logDebug('Got GM notes, length: ' + (notes ? notes.length : 0));
-
-            if (!notes || notes === 'null' || notes.trim() === '') {
-                showError('Character "' + charName + '" has no GM Notes. Paste your NPC JSON into the GM Notes field.');
-                return;
-            }
-
-            try {
-                const npcData = parseJson(notes);
-                logDebug('Parsed NPC: ' + npcData.name);
-
-                // Update character name if different
-                if (npcData.name && npcData.name !== charName) {
-                    character.set('name', npcData.name);
-                    logDebug('Updated character name to: ' + npcData.name);
-                }
-
-                // Populate the existing character
-                const count = populateBeaconSheet(character, npcData);
-
-                showSuccess('Updated <b>' + npcData.name + '</b> with ' + count + ' attributes');
-            } catch (err) {
-                showError(err.message);
-            }
-        });
+        updateCharacterBeacon(charName);
     };
 
     // ========================================================================
@@ -1454,12 +1583,6 @@ var NPCImporter = NPCImporter || (function() {
             const charName = parts[1].trim();
             const property = parts[2].trim();
             testBeaconGet(charName, property);
-        } else if (command === 'handout' && parts.length > 1) {
-            const handoutName = parts.slice(1).join('|').trim();
-            logDebug('Handout name: ' + handoutName);
-            importFromHandout(handoutName);
-        } else if (command === 'handout') {
-            showError('Please specify handout name: ' + CMD + ' handout|HandoutName');
         } else if (command === 'check' && parts.length > 1) {
             const charName = parts.slice(1).join('|').trim();
             checkCharacter(charName);
@@ -1469,6 +1592,11 @@ var NPCImporter = NPCImporter || (function() {
         } else if (command === 'integrants' && parts.length > 1) {
             const charName = parts.slice(1).join('|').trim();
             dumpIntegrants(charName);
+        } else if (command === 'dumptype' && parts.length > 2) {
+            // !npcimport dumptype|CharName|TypeName
+            const charName = parts[1].trim();
+            const typeName = parts[2].trim();
+            dumpIntegrantType(charName, typeName);
         } else if (command === 'update' && parts.length > 1) {
             const charName = parts.slice(1).join('|').trim();
             updateCharacter(charName);
